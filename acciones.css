@@ -6,3 +6,5 @@
 .ab.pay{color:var(--ok);border-color:var(--ok)}
 .ab:hover,.ab:focus-visible{background:var(--bg)}
 @media(max-width:560px){.item{flex-wrap:wrap}.item>.acts{width:100%}}
+.ab.acct{margin-right:2px}.ab.acct.on{color:var(--ok);border-color:var(--ok)}.ab.acct.warn{color:var(--warn);border-color:var(--warn)}
+@media(max-width:520px){.brand span{display:none}.top{padding-left:10px;padding-right:10px}}

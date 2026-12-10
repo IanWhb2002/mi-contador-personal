@@ -1,6 +1,7 @@
-const CACHE = 'mi-contador-v2';
-const LOCAL = ['./', 'index.html', 'styles.css', 'acciones.css', 'app.js', 'acciones.js', 'manifest.json', 'icon.svg'];
+const CACHE = 'mi-contador-v3';
+const LOCAL = ['./', 'index.html', 'styles.css', 'acciones.css', 'app.js', 'acciones.js', 'nube.js', 'manifest.json', 'icon.svg'];
 const CDN = ['https://cdn.tailwindcss.com', 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js', 'https://unpkg.com/lucide@0.263.1/dist/umd/lucide.min.js'];
+const RUNTIME = ['https://www.gstatic.com/firebasejs/13.4.0/'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(async c => {
     await c.addAll(LOCAL);
@@ -15,7 +16,7 @@ self.addEventListener('fetch', e => {
   const req = e.request; if (req.method !== 'GET') return;
   const url = new URL(req.url);
   const sameOrigin = url.origin === self.location.origin;
-  const isCdn = CDN.some(u => req.url.startsWith(u.split('?')[0]));
+  const isCdn = CDN.some(u => req.url.startsWith(u.split('?')[0])) || RUNTIME.some(u => req.url.startsWith(u));
   if (!sameOrigin && !isCdn) return;
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(req, { ignoreSearch: true });
