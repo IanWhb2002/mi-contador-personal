@@ -19,7 +19,8 @@
 <link rel="stylesheet" href="acciones.css">
 <script>try{var d=JSON.parse(localStorage.getItem('mi_contador_personal_v1')||'{}');if(d.settings&&d.settings.theme==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
 </head>
-<body>
+<body class="gated">
+<div id="gate" class="gate"><div class="gcard"><b>Mi Contador Personal</b><p class="muted">Cargando…</p></div></div>
 <header class="top">
   <div class="brand"><i data-lucide="wallet"></i><span>Mi Contador Personal</span></div>
   <div class="row tools">
@@ -36,6 +37,7 @@
 <div id="modal" class="hidden"></div>
 <div id="toasts"></div>
 <noscript>Esta aplicación necesita JavaScript.</noscript>
+<script>setTimeout(function(){if(!window.__gateReady)document.body.classList.remove('gated');},20000);</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="https://unpkg.com/lucide@0.263.1/dist/umd/lucide.min.js"></script>
 <script src="app.js"></script>
