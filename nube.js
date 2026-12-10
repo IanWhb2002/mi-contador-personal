@@ -11,7 +11,7 @@
   var BASE = 'https://www.gstatic.com/firebasejs/13.4.0/';
   var META = 'mi_contador_nube_v1';
   var DEV = (function () { var k = 'mi_contador_dev'; var v = localStorage.getItem(k); if (!v) { v = Math.random().toString(36).slice(2, 8) + Date.now().toString(36); localStorage.setItem(k, v); } return v; })();
-  var A = null, F = null, auth = null, db = null, user = null, unsub = null, timer = null, lastSeen = null, status = 'off', sdkError = false, rawSave = null, origRender = null, gateMode = 'in';
+  var A = null, F = null, auth = null, db = null, user = null, unsub = null, timer = null, lastSeen = null, status = 'off', sdkError = false, rawSave = null, origRender = null, gateMode = 'in', uploading = false, again = false;
 
   var IC = {
     'wallet': '<path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15V7"/><path d="M16 14h2"/>',
@@ -48,7 +48,11 @@
   function hasData(s) { return !!(s.incomes.length || s.expenses.length || s.subs.length || s.debts.length || s.payments.length || s.settings.allowance > 0 || s.settings.initialBalance > 0); }
   function payload() { var c = JSON.parse(JSON.stringify(state)); delete c.settings.fx; delete c.settings.theme; delete c.settings.inputCurrency; return JSON.stringify(c); }
   function dedupe(s) { var seen = {}; s.expenses = s.expenses.filter(function (e) { if (!e.auto || !e.subId) return true; var k = e.subId + '|' + e.date; if (seen[k]) return false; seen[k] = 1; return true; }); }
+  function withTimeout(p, ms) { return new Promise(function (res, rej) { var t = setTimeout(function () { var e = new Error('timeout'); e.code = 'timeout'; rej(e); }, ms); p.then(function (v) { clearTimeout(t); res(v); }, function (e) { clearTimeout(t); rej(e); }); }); }
+  function backup() { try { localStorage.setItem('mcp_prebackup', JSON.stringify({ at: Date.now(), data: state })); } catch (e) { } }
+  function remoteHasData(json) { try { return hasData(migrate(JSON.parse(json))); } catch (e) { return false; } }
   function applyRemote(json) {
+    backup();
     var keep = { fx: state.settings.fx, theme: state.settings.theme, inputCurrency: state.settings.inputCurrency };
     var ns = migrate(JSON.parse(json)); Object.assign(ns.settings, keep); dedupe(ns);
     state = ns; lastSeen = payload(); rawSave(); render();
@@ -62,7 +66,9 @@
       'auth/operation-not-allowed': 'El acceso por correo y contraseña no está activado en Firebase.', 'auth/unauthorized-domain': 'Este dominio no está autorizado en Firebase (Authentication > Settings > Authorized domains).',
       'auth/user-disabled': 'Esta cuenta está deshabilitada.', 'auth/requires-recent-login': 'Por seguridad, cierra sesión, vuelve a entrar e inténtalo otra vez.', 'auth/missing-password': 'Escribe tu contraseña.',
       'permission-denied': 'Firebase rechazó el acceso: revisa que las reglas de Firestore estén publicadas.', 'unavailable': 'Sin conexión con la nube. Se sincronizará al volver internet.',
-      'failed-precondition': 'La base de datos Firestore aún no está creada en Firebase.'
+      'failed-precondition': 'La base de datos Firestore aún no está creada en Firebase.',
+      'timeout': 'No se pudo conectar con la base de datos en la nube. Verifica en Firebase que Firestore Database esté creada y que las reglas estén publicadas. Tus datos siguen guardados en este dispositivo.',
+      'not-found': 'No existe la base de datos Firestore en tu proyecto de Firebase. Créala en Build > Firestore Database.'
     };
     return m[c] || ('No se pudo completar la operación (' + (c || (e && e.message) || 'error') + ').');
   }
@@ -73,12 +79,15 @@
     b.querySelector('span').textContent = user ? (status === 'sync' ? 'Sincronizando…' : status === 'err' ? 'Error' : 'Cuenta') : 'Entrar';
   }
   async function upload() {
-    if (!user || !db) return; var p = payload(); var ts = Date.now(); status = 'sync'; paint();
+    if (!user || !db) return;
+    if (uploading) { again = true; return; }
+    uploading = true; var p = payload(); var ts = Date.now(); status = 'sync'; paint();
     try {
-      await F.setDoc(ref(), { data: p, updatedAt: ts, device: DEV, v: 1 });
+      await withTimeout(F.setDoc(ref(), { data: p, updatedAt: ts, device: DEV, v: 1 }), 15000);
       lastSeen = p; setMeta({ uid: user.uid, synced: ts, localEdit: 0 }); status = 'ok';
     } catch (e) { status = 'err'; toast(errMsg(e), 'bad'); }
-    paint();
+    uploading = false; paint();
+    if (again) { again = false; if (status === 'ok') schedule(); }
   }
   function schedule() { clearTimeout(timer); timer = setTimeout(upload, 1500); }
   function onLocalSave() {
@@ -88,10 +97,11 @@
   function listen() {
     if (unsub) unsub();
     unsub = F.onSnapshot(ref(), function (snap) {
-      if (!snap.exists() || snap.metadata.hasPendingWrites) return;
+      if (!snap.exists() || snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
       var d = snap.data(), m = meta();
       if (d.updatedAt <= (m.synced || 0)) return;
       if ((m.localEdit || 0) > d.updatedAt) { upload(); return; }
+      if (hasData(state) && !remoteHasData(d.data)) { upload(); return; }
       applyRemote(d.data); setMeta({ uid: user.uid, synced: d.updatedAt, localEdit: 0 }); status = 'ok'; paint();
       toast('Datos actualizados desde tu cuenta.', 'ok');
     }, function (e) { status = 'err'; paint(); toast(errMsg(e), 'bad'); });
@@ -105,9 +115,10 @@
   async function firstSync() {
     status = 'sync'; paint();
     try {
-      var snap = await F.getDoc(ref()), m = meta(), same = m.uid === user.uid;
+      var snap = await withTimeout(F.getDocFromServer(ref()), 15000), m = meta(), same = m.uid === user.uid;
       if (!snap.exists()) { await upload(); if (status === 'ok') { listen(); if (hasData(state)) toast('Tus datos se subieron a tu cuenta.', 'ok'); } return; }
-      var d = snap.data();
+      var d = snap.data(), rHas = remoteHasData(d.data);
+      if (hasData(state) && !rHas) { await upload(); if (status === 'ok') listen(); return; }
       if (same) {
         if ((m.localEdit || 0) > d.updatedAt) await upload(); else if (d.updatedAt > (m.synced || 0)) { applyRemote(d.data); setMeta({ synced: d.updatedAt, localEdit: 0 }); } else lastSeen = payload();
         status = 'ok'; paint(); listen(); return;
@@ -167,7 +178,8 @@
     var m = meta(), md = user.metadata || {};
     var when = function (v) { return v ? esc(new Date(v).toLocaleString('es-BO')) : '—'; };
     var st = status === 'ok' ? 'Sincronizado' : status === 'sync' ? 'Sincronizando…' : status === 'err' ? 'Error al sincronizar' : 'Pendiente';
-    var keep = localStorage.getItem('mcp_keep') !== '0';
+    var keep = localStorage.getItem('mcp_keep') !== '0', bk = null;
+    try { bk = JSON.parse(localStorage.getItem('mcp_prebackup')); } catch (e) { bk = null; }
     return '<div class="head"><h1 class="h1">Mi cuenta</h1></div>' +
       '<div class="card"><h3 class="h3">Información de la cuenta</h3>' + kv('Correo', esc(user.email)) +
       kv('Correo verificado', user.emailVerified ? 'Sí' : 'No <button type="button" class="btn" id="cVer">Enviar verificación</button>') +
@@ -176,6 +188,7 @@
       '<div class="row mt"><button type="button" class="btn primary" id="cSync">Sincronizar ahora</button></div></div>' +
       '<div class="card"><h3 class="h3">Opciones de la cuenta</h3><label class="chk"><input type="checkbox" id="cKeep" ' + (keep ? 'checked' : '') + '> <span>Mantener sesión iniciada en este dispositivo</span></label><p class="muted">Si la desactivas, tendrás que iniciar sesión cada vez que cierres el navegador o la app.</p>' +
       '<div class="row wrap mt"><button type="button" class="btn" id="cExp">Descargar mis datos (.json)</button></div></div>' +
+      '<div class="card"><h3 class="h3">Copia automática de seguridad</h3><p class="muted">Antes de reemplazar tus datos con los de la nube, la app guarda una copia en este dispositivo.</p>' + kv('Última copia', bk ? esc(new Date(bk.at).toLocaleString('es-BO')) : 'Aún no hay copia') + '<div class="row mt"><button type="button" class="btn" id="cRest"' + (bk ? '' : ' disabled') + '>Restaurar esa copia</button></div></div>' +
       '<div class="card"><h3 class="h3">Cambiar contraseña</h3><form id="cPw" class="grid gap" novalidate><label class="fld"><span>Contraseña actual</span><input type="password" name="cur" autocomplete="current-password" required></label><label class="fld"><span>Nueva contraseña (mínimo 6)</span><input type="password" name="n1" autocomplete="new-password" required></label><label class="fld"><span>Repite la nueva contraseña</span><input type="password" name="n2" autocomplete="new-password" required></label><p class="err hidden" id="cPwE"></p><div class="row end"><button type="submit" class="btn primary">Cambiar contraseña</button></div></form></div>' +
       '<div class="card"><h3 class="h3">Sesión</h3><div class="grid gap"><button type="button" class="btn" id="cOut">Cerrar sesión</button><button type="button" class="btn danger" id="cWipe">Cerrar sesión y borrar datos de este dispositivo</button><button type="button" class="btn danger" id="cDel">Eliminar mi cuenta y mis datos de la nube</button></div><p class="muted mt">Cerrar sesión deja una copia de tus datos en este dispositivo. Tus datos en la nube no se borran, salvo que elimines la cuenta.</p></div>';
   }
@@ -189,6 +202,7 @@
       catch (e) { ev.target.checked = !on; toast(errMsg(e), 'bad'); }
     };
     $i('cExp').onclick = function () { download('mi-contador-respaldo-' + todayStr() + '.json', JSON.stringify({ app: 'mi-contador-personal', version: VERSION, exportedAt: new Date().toISOString(), data: state }, null, 2), 'application/json'); };
+    var rs = $i('cRest'); if (rs) rs.onclick = function () { confirmBox('Se reemplazarán los datos actuales de este dispositivo por la copia guardada antes de la última sincronización. ¿Continuar?', function () { try { var bk = JSON.parse(localStorage.getItem('mcp_prebackup')); var fx = state.settings.fx, th = state.settings.theme, ic = state.settings.inputCurrency; var ns = migrate(bk.data); Object.assign(ns.settings, { fx: fx, theme: th, inputCurrency: ic }); state = ns; save(); render(); toast('Copia restaurada.', 'ok'); } catch (e) { toast('No se pudo restaurar la copia.', 'bad'); } }, 'Restaurar'); };
     $i('cOut').onclick = function () { logout(false); };
     $i('cWipe').onclick = function () { confirmBox('Se borrarán los datos de este dispositivo y se cerrará la sesión. Tus datos en la nube se conservan. ¿Continuar?', function () { logout(true); }, 'Cerrar y borrar'); };
     $i('cDel').onclick = deleteAccountDialog;
@@ -238,7 +252,7 @@
     try {
       var mods = await Promise.all([import(BASE + 'firebase-app.js'), import(BASE + 'firebase-auth.js'), import(BASE + 'firebase-firestore.js')]);
       var app = mods[0].initializeApp(CFG); A = mods[1]; F = mods[2]; auth = A.getAuth(app);
-      try { db = F.initializeFirestore(app, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); } catch (e) { db = F.getFirestore(app); }
+      db = F.getFirestore(app);
       A.onAuthStateChanged(auth, function (u) {
         user = u;
         if (u) { hideGate(); paint(); firstSync(); }
@@ -248,7 +262,9 @@
           if (sessionStorage.getItem('mcp_skip')) hideGate(); else showGate(gateMode);
         }
       });
-      window.addEventListener('online', function () { if (user) { var m = meta(); if ((m.localEdit || 0) > (m.synced || 0)) upload(); } });
+      var retry = function () { if (user && status !== 'sync') { var m = meta(); if ((m.localEdit || 0) > (m.synced || 0)) upload(); } };
+      window.addEventListener('online', retry);
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) retry(); });
     } catch (e) {
       sdkError = true; paint();
       if (meta().uid || sessionStorage.getItem('mcp_skip')) { hideGate(); toast('Sin conexión con el servicio de cuentas. Trabajas con los datos de este dispositivo.', 'bad'); }
