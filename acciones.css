@@ -1,0 +1,8 @@
+.acts{gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.ab{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--bd);background:var(--card);color:var(--txt);border-radius:8px;padding:6px 9px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+.ab svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ab.edit{color:var(--info);border-color:var(--info)}
+.ab.del{color:var(--bad);border-color:var(--bad)}
+.ab.pay{color:var(--ok);border-color:var(--ok)}
+.ab:hover,.ab:focus-visible{background:var(--bg)}
+@media(max-width:560px){.item{flex-wrap:wrap}.item>.acts{width:100%}}
