@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi Contador Personal</title>
+<meta name="description" content="Contabilidad personal, suscripciones, deudas y optimización de gastos en bolivianos. Funciona sin conexión.">
+<meta name="theme-color" content="#059669">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mi Contador">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class' };</script>
+<link rel="stylesheet" href="styles.css">
+<script>try{var d=JSON.parse(localStorage.getItem('mi_contador_personal_v1')||'{}');if(d.settings&&d.settings.theme==='dark')document.documentElement.classList.add('dark');}catch(e){}</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><i data-lucide="wallet"></i><span>Mi Contador Personal</span></div>
+  <div class="row tools">
+    <button id="fxchip" class="chip" title="Actualizar tipo de cambio del BCB">Dólar: …</button>
+    <div class="seg" title="Moneda en la que ingresas los montos"><button data-cur="BOB">Bs</button><button data-cur="USD">$us</button></div>
+    <button id="themeBtn" class="ib" aria-label="Cambiar tema"></button>
+  </div>
+</header>
+<div class="shell">
+  <nav id="sidenav" class="side" aria-label="Navegación"></nav>
+  <main id="view" class="main"></main>
+</div>
+<nav id="botnav" class="bottom" aria-label="Navegación inferior"></nav>
+<div id="modal" class="hidden"></div>
+<div id="toasts"></div>
+<noscript>Esta aplicación necesita JavaScript.</noscript>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://unpkg.com/lucide@0.263.1/dist/umd/lucide.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
